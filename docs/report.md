@@ -355,3 +355,18 @@ Decision rule applied to these CIs: **Simple rule**.
 - **Rare outcome:** test conversion rates are near 0.6% (control), so per-customer uplift is estimated from few conversions and CIs are wide.
 - **Multiple comparisons:** the segment analysis ran 16 tests and the rule search compared many candidates; Holm controls the former, the test-set evaluation guards against the latter.
 - **Control group reuse:** both comparisons share the same no-email customers, with independent splits, so the two comparisons are not independent.
+
+## 10. Three-way policy (Mens, Womens or no email per customer)
+
+A fresh 70/30 split of all 64,000 customers (stratified by arm × conversion, seed 42). T-learner (default hyperparameters), one per email, fitted on train. Each test customer gets the action with the highest predicted incremental profit. Value per conversion $35.01, $0.10/email. Test n = 19,200; 500 bootstrap resamples stratified by arm.
+
+| Policy | Mens share | Womens share | Incr. conv. /10k | Profit /10k | 95% CI |
+|---|---|---|---|---|---|
+| Email no one | 0.0% | 0.0% | 0.0 | $0 | [$0, $0] |
+| Mens to everyone | 100.0% | 0.0% | 67.3 | $1,355 | [$231, $2,560] |
+| Womens to everyone | 0.0% | 100.0% | 31.0 | $84 | [-$1,009, $1,042] |
+| Three-way (model picks per customer) | 54.2% | 24.1% | 51.5 | $1,021 | [-$6, $2,140] |
+
+Three-way minus Mens to everyone: -$334 per 10k [-$1,111, $463]: **not distinguishable**.
+
+Spend is not modeled directly (a two-part uplift model): so few customers convert that a model of spend among converters would be mostly noise.

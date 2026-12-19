@@ -25,5 +25,5 @@ The customers the email moves most are: spent up to $46 last year, last purchase
 ## What to test next
 
 1. **Confirm it live:** send the next campaign by this rule to half the list and to everyone in the other half, and compare profit.
-2. **Try the men's email:** it raised purchases more (+0.68 pp vs. +0.31 pp for the women's email). Test the two head to head, and test choosing the better email per customer.
+2. **Try the men's email:** it raised purchases more (+0.68 pp vs. +0.31 pp for the women's email). Test the two head to head. In this data, sending the men's email to everyone earned about $1,355 per 10,000 customers (range $231 to $2,560), and letting a model pick the email per customer did not clearly do better (-$334, range -$1,111 to $463).
 3. **Measure longer:** track orders, unsubscribes and repeat buying beyond two weeks.

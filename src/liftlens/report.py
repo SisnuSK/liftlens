@@ -70,6 +70,60 @@ def load() -> tuple[dict, dict, dict]:
     return rd("abtest.json"), rd("uplift_models.json"), rd("policy.json")
 
 
+def load_threeway() -> dict | None:
+    """results/threeway.json if it exists."""
+    path = RESULTS_DIR / "threeway.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def section_threeway(ex: dict) -> str:
+    """Report section for the three-way policy."""
+    tw = ex["threeway"]
+    d = tw["paired_threeway_minus_mens_everyone"]
+    rows = [
+        [
+            p["policy"],
+            pct(p["share_mens"]),
+            pct(p["share_womens"]),
+            f"{p['incremental_conversions_per_10k']:.1f}",
+            money(p["profit_per_10k"]),
+            ci(p["ci_low"], p["ci_high"], money),
+        ]
+        for p in tw["policies"]
+    ]
+    v = verdict(d["ci_low"], d["ci_high"], "three-way is better", "three-way is worse")
+    return "\n".join(
+        [
+            "## 10. Three-way policy (Mens, Womens or no email per customer)",
+            "",
+            f"A fresh 70/30 split of all {tw['n_train'] + tw['n_test']:,} customers (stratified by "
+            f"arm × conversion, seed 42). {tw['model']}, fitted on train. Each test customer gets "
+            "the action with the highest predicted incremental profit. Value per conversion "
+            f"{money(tw['value_per_conversion'], 2)}, ${tw['email_cost']:.2f}/email. Test "
+            f"n = {tw['n_test']:,}; {tw['n_boot']} bootstrap resamples stratified by arm.",
+            "",
+            table(
+                rows,
+                [
+                    "Policy",
+                    "Mens share",
+                    "Womens share",
+                    "Incr. conv. /10k",
+                    "Profit /10k",
+                    "95% CI",
+                ],
+            ),
+            "",
+            f"Three-way minus Mens to everyone: {money(d['estimate'])} per 10k "
+            f"{ci(d['ci_low'], d['ci_high'], money)}: **{v}**.",
+            "",
+            "Spend is not modeled directly (a two-part uplift model): so few customers convert "
+            "that a model of spend among converters would be mostly noise.",
+            "",
+        ]
+    )
+
+
 def plain_rule(rule: dict) -> str:
     """A jargon-free description of the simple targeting rule."""
     c, mode = rule["condition"], rule["mode"]
@@ -600,7 +654,7 @@ def build_report(ab: dict, mod: dict, pol: dict) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_memo(ab: dict, mod: dict, pol: dict) -> str:
+def build_memo(ab: dict, mod: dict, pol: dict, ex: dict | None = None) -> str:
     pc = pol["comparisons"]["womens_vs_none"]
     dec = decide(pc)
     rule = pc["simple_rule"]
@@ -716,15 +770,31 @@ def build_memo(ab: dict, mod: dict, pol: dict) -> str:
     )
     a(
         f"2. **Try the men's email:** it raised purchases more ({pp(mens['diff'])} vs. "
-        f"{pp(wom['diff'])} for the women's email). Test the two head to head, and test choosing "
-        "the better email per customer."
+        f"{pp(wom['diff'])} for the women's email). Test the two head to head."
     )
+    if ex is not None:
+        tw = ex["threeway"]
+        pols = {q["policy"]: q for q in tw["policies"]}
+        mens_all = pols["Mens to everyone"]
+        d = tw["paired_threeway_minus_mens_everyone"]
+        if d["ci_low"] > 0:
+            tail = "letting a model pick the email per customer did better still"
+        elif d["ci_high"] < 0:
+            tail = "letting a model pick the email per customer did worse"
+        else:
+            tail = "letting a model pick the email per customer did not clearly do better"
+        L[-1] += (
+            f" In this data, sending the men's email to everyone earned about "
+            f"{money(mens_all['profit_per_10k'])} per 10,000 customers (range "
+            f"{money(mens_all['ci_low'])} to {money(mens_all['ci_high'])}), and {tail} "
+            f"({money(d['estimate'])}, range {money(d['ci_low'])} to {money(d['ci_high'])})."
+        )
     a("3. **Measure longer:** track orders, unsubscribes and repeat buying beyond two weeks.")
     a("")
     return "\n".join(L)
 
 
-def readme_block(ab: dict, mod: dict, pol: dict) -> str:
+def readme_block(ab: dict, mod: dict, pol: dict, ex: dict | None = None) -> str:
     prim = mod["comparisons"][PRIMARY_KEY]
     pc = pol["comparisons"]["womens_vs_none"]
     dec = decide(pc)
@@ -759,23 +829,41 @@ def readme_block(ab: dict, mod: dict, pol: dict) -> str:
         f"- **Recommendation:** {dec['choice']}. See "
         "[`docs/recommendation.md`](docs/recommendation.md).",
     ]
+    if ex is not None:
+        tw = ex["threeway"]
+        pols = {q["policy"]: q for q in tw["policies"]}
+        mens = pols["Mens to everyone"]
+        d = tw["paired_threeway_minus_mens_everyone"]
+        lines.insert(
+            -1,
+            f"- **Mens email to everyone:** {money(mens['profit_per_10k'])} per 10k "
+            f"{ci(mens['ci_low'], mens['ci_high'], money)}; letting the models pick Mens, Womens "
+            f"or no email per customer: {money(d['estimate'])} vs. that "
+            f"{ci(d['ci_low'], d['ci_high'], money)}, {verdict(d['ci_low'], d['ci_high'])}.",
+        )
     return "\n".join(lines)
 
 
 def main() -> int:
     ab, mod, pol = load()
-    (DOCS / "report.md").write_text(build_report(ab, mod, pol), encoding="utf-8")
-    (DOCS / "recommendation.md").write_text(build_memo(ab, mod, pol), encoding="utf-8")
+    ex = load_threeway()
+    rep = build_report(ab, mod, pol)
+    if ex is not None:
+        rep += "\n" + section_threeway(ex)
+    (DOCS / "report.md").write_text(rep, encoding="utf-8", newline="\n")
+    (DOCS / "recommendation.md").write_text(
+        build_memo(ab, mod, pol, ex), encoding="utf-8", newline="\n"
+    )
     if README.exists():
         text = README.read_text(encoding="utf-8")
-        block = readme_block(ab, mod, pol)
+        block = readme_block(ab, mod, pol, ex)
         new = re.sub(
             r"<!-- results:start -->.*?<!-- results:end -->",
             lambda _m: f"<!-- results:start -->\n{block}\n<!-- results:end -->",
             text,
             flags=re.S,
         )
-        README.write_text(new, encoding="utf-8")
+        README.write_text(new, encoding="utf-8", newline="\n")
     print("wrote docs/report.md, docs/recommendation.md, README results")
     return 0
 

@@ -15,6 +15,7 @@ The data is Kevin Hillstrom's MineThatData E-Mail Analytics Challenge (2008). 64
 - **Best model by train CV:** Class transformation. Test Qini coefficient 0.082 (95% CI [-0.041, 0.202]); vs. random: not distinguishable.
 - **Profit per 10k customers (test, $0.10/email, 30% margin):** Email everyone $70 [-$1,091, $1,177]; Email no one $0 [$0, $0]; Simple rule $375 [-$315, $1,100]; Model, optimal k $346 [-$400, $1,167].
 - **Model vs. simple rule:** -$29 per 10k [-$786, $734], not distinguishable.
+- **Mens email to everyone:** $1,355 per 10k [$231, $2,560]; letting the models pick Mens, Womens or no email per customer: -$334 vs. that [-$1,111, $463], not distinguishable.
 - **Recommendation:** Simple rule. See [`docs/recommendation.md`](docs/recommendation.md).
 <!-- results:end -->
 
@@ -37,7 +38,7 @@ The full write-up is [`docs/report.md`](docs/report.md). The one-page recommenda
    - the simple rule
    - the best model's top k%, with k chosen by CV on train
 
-   A sensitivity table re-chooses k across email costs and margins.
+   A sensitivity table re-chooses k across email costs and margins. A three-way policy lets the models pick the Mens email, the Womens email or no email for each customer.
 4. **Report and app.** The documents above are generated from results. A Streamlit app shows the results with live cost and margin sliders.
 
 ## Architecture
@@ -49,6 +50,7 @@ data/raw/hillstrom.csv
   -> abtest.py      statistics on top of the SQL         -> results/abtest.json
   -> learners.py    + metrics.py + synthetic.py          -> results/uplift_models.json, scores CSVs
   -> policy.py      + profile.py                          -> results/policy.json, bootstrap CSVs
+  -> threeway.py                                          -> results/threeway.json
   -> report.py      docs/report.md, docs/recommendation.md, README results
   -> app/streamlit_app.py   reads results/ only; never trains
 ```
@@ -65,8 +67,9 @@ src/liftlens/
   synthetic.py       data with a known uplift, for validating the learners
   policy.py          profit model, optimal depth by CV, policy bootstrap
   profile.py         surrogate tree describing who responds
+  threeway.py        per-customer choice of Mens / Womens / no email
   plots.py           figures
-  pipeline.py        CLI for the abtest / models / policy stages
+  pipeline.py        CLI for the abtest / models / policy / threeway stages
   report.py          report.md, recommendation.md, README results from results/*.json
 app/streamlit_app.py
 docs/                report.md, recommendation.md, figures/
@@ -80,7 +83,7 @@ tests/
 - **The segment analysis uses the train split only.** It feeds the simple-rule choice, so running it on all data would let the test set influence the rule. It is labeled exploratory and uses Holm-adjusted p-values.
 - **Heavy regularization.** Purchases are rare (see the conversion rates in the report), so the LightGBM grids are small and strongly regularized, with a low learning rate.
 - **Known propensity in the causal forest.** Treatment was randomized, so the causal forest uses a constant propensity for its treatment model instead of a fitted one.
-- **Shared control group.** Both comparisons use the same no-email customers, each with its own 70/30 split. The leakage test checks one comparison at a time.
+- **Shared control group.** Both comparisons use the same no-email customers, each with its own 70/30 split. The leakage test checks one comparison at a time, and the three-way policy uses its own split of all customers.
 - **Order-independent curves.** Tied scores are grouped, so Qini and uplift curves don't depend on row order. The Qini coefficient is normalized by the perfect ranking of observed outcomes: treated buyers first, control buyers last.
 - **Conclusions come from code.** Every number in the generated documents comes from `results/*.json`, and sentences that state a conclusion are chosen by code from the CIs.
 
@@ -94,8 +97,9 @@ make data      # download + SHA-256 check + schema validation -> data/raw/hillst
 make abtest    # SQL + statistics -> results/abtest.json, ate_forest.png, segment_effects.png
 make models    # synthetic check + CV tuning + test evaluation -> results/uplift_models.json (slowest stage)
 make policy    # profit and policy comparison -> results/policy.json, profit_curve.png
+make threeway  # Mens / Womens / none per customer -> results/threeway.json
 make report    # docs/report.md, docs/recommendation.md and this README's results
-make all       # data -> abtest -> models -> policy -> report
+make all       # data -> abtest -> models -> policy -> threeway -> report
 make app       # Streamlit on http://localhost:8501 (after make all)
 ```
 

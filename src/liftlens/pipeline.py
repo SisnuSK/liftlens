@@ -1,4 +1,4 @@
-"""Command-line entry point: ``python -m liftlens.pipeline {abtest,models,policy}``.
+"""Command-line entry point: ``python -m liftlens.pipeline {abtest,models,policy,threeway}``.
 
 Writes ``results/*.json`` (+ per-customer CSVs) and figures under ``docs/figures/``.
 The core functions ``run_models`` and ``run_policy`` do no file I/O except figures, so
@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from liftlens import abtest, data, learners, metrics, plots, policy, profile, synthetic
+from liftlens import abtest, data, learners, metrics, plots, policy, profile, synthetic, threeway
 
 RESULTS_DIR = data.PROJECT_ROOT / "results"
 FIGURES_DIR = data.PROJECT_ROOT / "docs" / "figures"
@@ -426,7 +426,23 @@ def stage_policy() -> None:
     print(f"wrote {RESULTS_DIR / 'policy.json'}")
 
 
-STAGES = {"abtest": stage_abtest, "models": stage_models, "policy": stage_policy}
+def stage_threeway() -> None:
+    """Three-way (Mens / Womens / none) policy -> results/threeway.json."""
+    df = data.load_raw()
+    out = threeway.run(df)
+    out.pop("test_ids")
+    out.pop("train_ids")
+    write_json({"threeway": out}, RESULTS_DIR / "threeway.json")
+    print(out["policies"][["policy", "profit_per_10k", "ci_low", "ci_high"]].to_string())
+    print(f"wrote {RESULTS_DIR / 'threeway.json'}")
+
+
+STAGES = {
+    "abtest": stage_abtest,
+    "models": stage_models,
+    "policy": stage_policy,
+    "threeway": stage_threeway,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
