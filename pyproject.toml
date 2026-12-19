@@ -29,6 +29,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "NPY"]
+ignore = ["N803", "N806"]  # X for feature matrices (scikit-learn convention)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

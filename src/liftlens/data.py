@@ -231,7 +231,11 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
         x[f"zip_code_{z}"] = (df["zip_code"] == z).astype(float)
     for c in CHANNELS:
         x[f"channel_{c}"] = (df["channel"] == c).astype(float)
-    return x[FEATURE_COLUMNS]
+    x = x[FEATURE_COLUMNS]
+    if "customer_id" in df.columns:
+        # Keep customer IDs on the index so leakage checks can see which rows reach fit().
+        x.index = pd.Index(df["customer_id"].to_numpy(), name="customer_id")
+    return x
 
 
 def split_indices(
