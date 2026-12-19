@@ -1,7 +1,10 @@
-.PHONY: setup test test-fast lint format
+.PHONY: setup data test test-fast lint format
 
 setup:
 	uv sync
+
+data:
+	uv run python -m liftlens.data
 
 test:
 	uv run pytest
