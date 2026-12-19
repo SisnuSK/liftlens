@@ -241,3 +241,76 @@ def param_grid(name: str) -> list[dict]:
     grid = CF_GRID if name == "Causal forest" else LGBM_GRID
     keys = list(grid)
     return [dict(zip(keys, v, strict=True)) for v in itertools.product(*grid.values())]
+
+
+# ---------------------------------------------------------------------------
+# Cross-validated tuning (train split only)
+# ---------------------------------------------------------------------------
+
+
+def cv_folds(
+    t: np.ndarray, y: np.ndarray, n_splits: int = 5, seed: int = SEED
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Stratified (treatment x outcome) K-fold positional indices."""
+    from sklearn.model_selection import StratifiedKFold
+
+    strata = np.asarray(t).astype(int) * 2 + np.asarray(y).astype(int)
+    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    return list(skf.split(np.zeros(len(strata)), strata))
+
+
+def cv_tune(
+    name: str,
+    X: pd.DataFrame,
+    t: np.ndarray,
+    y: np.ndarray,
+    grid: list[dict] | None = None,
+    n_splits: int = 5,
+    seed: int = SEED,
+) -> dict[str, Any]:
+    """Choose hyperparameters by mean validation-fold Qini coefficient (train data only).
+
+    Returns {"best_params", "best_score", "results": [{"params", "mean", "sd", "folds"}]}.
+    Ties keep the first grid entry. NaN fold scores (no conversions) are ignored.
+    """
+    from liftlens.metrics import qini_coefficient
+
+    t, y = np.asarray(t), np.asarray(y)
+    folds = cv_folds(t, y, n_splits, seed)
+    results = []
+    for params in grid if grid is not None else param_grid(name):
+        scores = []
+        for tr, va in folds:
+            m = make_model(name, params, seed).fit(X.iloc[tr], t[tr], y[tr])
+            scores.append(qini_coefficient(m.predict_uplift(X.iloc[va]), t[va], y[va]))
+        arr = np.asarray(scores, dtype=float)
+        results.append(
+            {
+                "params": params,
+                "mean": float(np.nanmean(arr)),
+                "sd": float(np.nanstd(arr, ddof=1)),
+                "folds": arr.tolist(),
+            }
+        )
+    best = max(results, key=lambda r: (r["mean"], -results.index(r)))
+    return {"best_params": best["params"], "best_score": best["mean"], "results": results}
+
+
+def oof_predict(
+    name: str,
+    params: dict,
+    X: pd.DataFrame,
+    t: np.ndarray,
+    y: np.ndarray,
+    n_splits: int = 5,
+    seed: int = SEED,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Out-of-fold uplift predictions on the train split, and each row's fold number."""
+    t, y = np.asarray(t), np.asarray(y)
+    pred = np.empty(len(t))
+    fold_id = np.empty(len(t), dtype=int)
+    for f, (tr, va) in enumerate(cv_folds(t, y, n_splits, seed)):
+        m = make_model(name, params, seed).fit(X.iloc[tr], t[tr], y[tr])
+        pred[va] = m.predict_uplift(X.iloc[va])
+        fold_id[va] = f
+    return pred, fold_id

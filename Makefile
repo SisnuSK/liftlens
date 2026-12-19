@@ -1,4 +1,4 @@
-.PHONY: setup data abtest test test-fast lint format
+.PHONY: setup data abtest models policy test test-fast lint format
 
 setup:
 	uv sync
@@ -8,6 +8,12 @@ data:
 
 abtest:
 	uv run python -m liftlens.pipeline abtest
+
+models:
+	uv run python -m liftlens.pipeline models
+
+policy:
+	uv run python -m liftlens.pipeline policy
 
 test:
 	uv run pytest
